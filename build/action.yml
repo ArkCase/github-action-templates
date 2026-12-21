@@ -128,6 +128,30 @@ inputs:
     type: string
     default: ""
 
+  container-sign-enabled:
+    description: "Whether or not to sign the published images: only 'true' (case-insensitive) enables it. If empty, images are signed only if container-sign-private is set"
+    required: false
+    type: string
+    default: ""
+
+  container-sign-tlog:
+    description: "The URL of the Rekor transparency log to record the signatures in (none is used if empty)"
+    required: false
+    type: string
+    default: ""
+
+  container-sign-private:
+    description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the private signing key (current.key) and its password (current.pass), or 'local' to use the CONTAINER_SIGN_KEY and CONTAINER_SIGN_PASSWORD environment variables, for local builds only"
+    required: false
+    type: string
+    default: ""
+
+  container-sign-public:
+    description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the current and previous public signing keys (current.pub, previous.pub), or 'local' to use the CONTAINER_SIGN_CURRENT and CONTAINER_SIGN_PREVIOUS environment variables, for local builds only"
+    required: false
+    type: string
+    default: ""
+
   scanner-image:
     description: "The contiainer image to use for vulnerability and compliance scanning"
     required: false
@@ -298,6 +322,23 @@ runs:
       run: |
         "${GITHUB_ACTION_PATH}/analyze.sh"
 
+      # This needs the AWS credentials, to read the keys
+    - name: Decide whether the images will be signed
+      env:
+        CONTAINER_SIGN_ENABLED: ${{ inputs.container-sign-enabled }}
+        CONTAINER_SIGN_PRIVATE: ${{ inputs.container-sign-private }}
+        CONTAINER_SIGN_PUBLIC: ${{ inputs.container-sign-public }}
+        AWS_REGION: ${{ inputs.aws-region }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/sign-check.sh"
+
+    - name: Install cosign (if signing)
+      if: ${{ env.CONTAINER_SIGN_ENABLED == 'true' }}
+      uses: sigstore/cosign-installer@v4.1.4
+      with:
+        cosign-release: "v3.1.7"
+
     - name: Show Current Build Space
       env:
         MAXIMIZE_BUILD_SPACE: ${{ inputs.maximize-build-space }}
@@ -462,6 +503,17 @@ runs:
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/push-images.sh"
+
+    - name: Sign the published Docker Image
+      if: ${{ env.CONTAINER_SIGN_ENABLED == 'true' }}
+      env:
+        CONTAINER_SIGN_TLOG: ${{ inputs.container-sign-tlog }}
+        CONTAINER_SIGN_PRIVATE: ${{ inputs.container-sign-private }}
+        CONTAINER_SIGN_PUBLIC: ${{ inputs.container-sign-public }}
+        AWS_REGION: ${{ inputs.aws-region }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/sign-images.sh"
 
     - name: Push the new Git tags
       shell: bash

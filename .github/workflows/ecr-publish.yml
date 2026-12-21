@@ -72,6 +72,30 @@ on:
         type: boolean
         default: false
 
+      container-sign-enabled:
+        description: "Whether or not to sign the published images: only 'true' (case-insensitive) enables it. Defaults to the CONTAINER_SIGN_ENABLED variable; if neither is set, images are signed only if container-sign-private is set"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-tlog:
+        description: "The URL of the Rekor transparency log to record the signatures in (defaults to the CONTAINER_SIGN_TLOG variable; if neither is set, no transparency log is used)"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-private:
+        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the private signing key (current.key) and its password (current.pass), or 'local' to use the CONTAINER_SIGN_KEY and CONTAINER_SIGN_PASSWORD environment variables, for local builds only (defaults to the CONTAINER_SIGN_PRIVATE variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-public:
+        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the current and previous public signing keys (current.pub, previous.pub), or 'local' to use the CONTAINER_SIGN_CURRENT and CONTAINER_SIGN_PREVIOUS environment variables, for local builds only (defaults to the CONTAINER_SIGN_PUBLIC variable)"
+        required: false
+        type: string
+        default: ""
+
     secrets:
       #
       # For AWS/S3 access
@@ -283,6 +307,12 @@ jobs:
 
           # For general Ubuntu Pro authentication
           ubuntu-pro-token: ${{ secrets.UBUNTU_PRO_TOKEN }}
+
+          # For signing the published images
+          container-sign-enabled: ${{ inputs.container-sign-enabled || vars.CONTAINER_SIGN_ENABLED }}
+          container-sign-tlog: ${{ inputs.container-sign-tlog || vars.CONTAINER_SIGN_TLOG }}
+          container-sign-private: ${{ inputs.container-sign-private || vars.CONTAINER_SIGN_PRIVATE }}
+          container-sign-public: ${{ inputs.container-sign-public || vars.CONTAINER_SIGN_PUBLIC }}
 
           # Parameters for security scanning
           scanner-image: ${{ inputs.scanner-image }}
