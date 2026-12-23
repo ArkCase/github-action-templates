@@ -22,6 +22,12 @@ inputs:
     required: false
     type: string
 
+  sign-only:
+    description: "Whether to only sign again, with the current signing key, the images published before (ecr-sign.yml) instead of building: the ones behind the version's plain tag (e.g. 1.2.3 or devel-1.2.3), skipping those the current public key already verifies. Nothing is built, scanned, pushed, tagged or notified"
+    required: false
+    type: boolean
+    default: false
+
   maximize-build-space:
     description: "Whether or not to maximize the build space by removing unnecessary tools & libraries"
     required: false
@@ -270,6 +276,7 @@ runs:
         MATRIX_VARIANT: ${{ inputs.matrix-variant }}
         PARAM_REVISION: ${{ inputs.revision }}
         PARAM_PORTAL: ${{ inputs.portal }}
+        PARAM_SIGN_ONLY: ${{ inputs.sign-only }}
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/initialize.sh"
@@ -358,6 +365,7 @@ runs:
       run: |
         "${GITHUB_ACTION_PATH}/sign-check.sh"
     - name: Decide whether the build will be notified
+      if: ${{ env.SIGN_ONLY != 'true' }}
       env:
         CONTAINER_BUILD_NOTIFICATIONS_TO: ${{ inputs.container-build-notifications-to }}
         CONTAINER_BUILD_NOTIFICATIONS_CC: ${{ inputs.container-build-notifications-cc }}
@@ -401,6 +409,7 @@ runs:
         ubuntu-pro-token: ${{ inputs.ubuntu-pro-token }}
 
     - name: Build the Docker image
+      if: ${{ env.SIGN_ONLY != 'true' }}
       env:
         ECR_AWS_REGION: ${{ inputs.aws-region }}
         ECR_AWS_ACCESS_KEY: ${{ inputs.aws-access-key-id }}
@@ -511,6 +520,7 @@ runs:
         "${GITHUB_ACTION_PATH}/rebuild-with-scans.sh"
 
     - name: Create the ECR Repositories (if applicable)
+      if: ${{ env.SIGN_ONLY != 'true' }}
       env:
         AWS_REGION: ${{ inputs.aws-region }}
       shell: bash
@@ -518,6 +528,7 @@ runs:
         "${GITHUB_ACTION_PATH}/create-repository.sh"
 
     - name: Create Access Permissions
+      if: ${{ env.SIGN_ONLY != 'true' }}
       env:
         AWS_ORG_ID: ${{ inputs.aws-org-id }}
         AWS_REGION: ${{ inputs.aws-region }}
@@ -526,6 +537,7 @@ runs:
         "${GITHUB_ACTION_PATH}/apply-permissions.sh"
 
     - name: Create Lifecycle Policy
+      if: ${{ env.SIGN_ONLY != 'true' }}
       env:
         AWS_REGION: ${{ inputs.aws-region }}
         SNAPSHOT_KEEP_DAYS: ${{ inputs.snapshot-keep-days }}
@@ -535,13 +547,28 @@ runs:
         "${GITHUB_ACTION_PATH}/apply-lifecycle-policy.sh"
 
     - name: Publish the Docker Image (and all its tags)
+      if: ${{ env.SIGN_ONLY != 'true' }}
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/push-images.sh"
 
-    - name: Sign the published Docker Image
+    - name: Find the pushed Docker Images to sign
+      if: ${{ (env.SIGN_ONLY != 'true') && (env.CONTAINER_SIGN_ENABLED == 'true') }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/sign-pushed.sh"
+
+    - name: Find the published Docker Images to sign again
+      if: ${{ (env.SIGN_ONLY == 'true') && (env.CONTAINER_SIGN_ENABLED == 'true') }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/sign-published.sh"
+
+    - name: Sign the published Docker Images
       if: ${{ env.CONTAINER_SIGN_ENABLED == 'true' }}
       env:
+        # Signing again what was published can be repeated at will
+        SIGN_SKIP_VERIFIED: ${{ env.SIGN_ONLY }}
         CONTAINER_SIGN_TLOG: ${{ inputs.container-sign-tlog }}
         CONTAINER_SIGN_PRIVATE: ${{ inputs.container-sign-private }}
         CONTAINER_SIGN_PUBLIC: ${{ inputs.container-sign-public }}
@@ -551,11 +578,13 @@ runs:
         "${GITHUB_ACTION_PATH}/sign-images.sh"
 
     - name: Push the new Git tags
+      if: ${{ env.SIGN_ONLY != 'true' }}
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/push-git-tags.sh"
 
     - name: Prepare any releasable artifacts
+      if: ${{ env.SIGN_ONLY != 'true' }}
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/prepare-releasable-artifacts.sh"
@@ -571,6 +600,7 @@ runs:
 
     - id: produce-outputs
       name: Produce the outputs
+      if: ${{ env.SIGN_ONLY != 'true' }}
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/produce-outputs.sh"

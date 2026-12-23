@@ -3,6 +3,10 @@
 . "${GITHUB_ACTION_PATH}/sign-common.sh"
 
 #
+# Signs the images in SIGN_IMAGES: a comma-separated list of image references
+# by digest (registry/repository@sha256:...), as sign-pushed.sh (after a
+# build) or sign-published.sh (to sign again what was published) find them.
+#
 # The images are signed by the KMS key, which never leaves KMS. A local key is
 # handed to cosign through its environment instead (env://COSIGN_KEY), so it
 # never touches the disk or the command line, and cosign reads COSIGN_PASSWORD
@@ -11,6 +15,14 @@
 # public keys' trust store are only for the clusters, to accept the images
 # signed before a rotation.
 #
+# With SIGN_SKIP_VERIFIED set to "true", an image that the current public key
+# already verifies isn't signed again (cosign would add another signature), so
+# signing the published images again can be repeated at will.
+#
+[ -n "${SIGN_IMAGES:-}" ] || fail "No images were given to sign (SIGN_IMAGES)"
+SIGN_SKIP_VERIFIED="${SIGN_SKIP_VERIFIED:-}"
+[ "${SIGN_SKIP_VERIFIED,,}" == "true" ] && SIGN_SKIP_VERIFIED="true" || SIGN_SKIP_VERIFIED="false"
+
 sign_load_private
 sign_load_public
 sign_check_pair
@@ -108,34 +120,30 @@ say "Verifying with the current public key:\n$(<"${PUBLIC_KEY}")"
 # per repository covers all of the image's tags in it, since it's bound to the
 # digest, and not to any tag.
 #
-TARGETS=()
-TARGETS+=("${PRIVATE_REGISTRY}/${IMAGE_URI}")
-"${PUSH_TO_PUBLIC}" && TARGETS+=("${PUBLIC_REGISTRY}/${IMAGE_URI}")
+IFS="," read -r -a IMAGES <<< "${SIGN_IMAGES}"
+for IMAGE in "${IMAGES[@]}" ; do
+	[[ "${IMAGE}" =~ ^([^@]+)@(sha256:[0-9a-f]{64})$ ]] || fail "Not an image reference by digest: [${IMAGE}]"
+	TARGET="${BASH_REMATCH[1]}"
+	DIGEST="${BASH_REMATCH[2]}"
+	REPOSITORY="${TARGET#*/}"
 
-# The digest each registry reported when the image was pushed to it
-REPO_DIGESTS="$(docker inspect --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' "${AUTHORITATIVE_TAG}" 2>&1)" || fail "Failed to retrieve the repository digests for [${AUTHORITATIVE_TAG}]: ${REPO_DIGESTS}"
-
-for TARGET in "${TARGETS[@]}" ; do
-	IMAGE=""
-	while read -r REPO_DIGEST ; do
-		[[ "${REPO_DIGEST}" == "${TARGET}@sha256:"* ]] || continue
-		IMAGE="${REPO_DIGEST}"
-		break
-	done <<< "${REPO_DIGESTS}"
-	[ -n "${IMAGE}" ] || fail "No digest was found for the image as pushed to [${TARGET}]"
-
-	doing "Signing [${IMAGE}] ..."
-	if [ -n "${SIGN_KEY}" ] ; then
-		COSIGN_KEY="${SIGN_KEY}" COSIGN_PASSWORD="${SIGN_PASSWORD}" run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+	if "${SIGN_SKIP_VERIFIED}" && cosign verify --key "${PUBLIC_KEY}" --rekor-threshold=0 "${IMAGE}" &>/dev/null ; then
+		ok "[${IMAGE}] is already signed with the current key"
 	else
-		run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+		doing "Signing [${IMAGE}] ..."
+		if [ -n "${SIGN_KEY}" ] ; then
+			COSIGN_KEY="${SIGN_KEY}" COSIGN_PASSWORD="${SIGN_PASSWORD}" run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+		else
+			run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+		fi
+
+		# The inclusion in the transparency log (if any) can't be checked here without
+		# that log's trusted root, so we only check the signature itself against our key
+		OUT="$(cosign verify --key "${PUBLIC_KEY}" --rekor-threshold=0 "${IMAGE}" 2>&1)" || fail "The signature for [${IMAGE}] could not be verified:\n${OUT}"
+		ok "Signed and verified [${IMAGE}]"
 	fi
 
-	# The inclusion in the transparency log (if any) can't be checked here without
-	# that log's trusted root, so we only check the signature itself against our key
-	OUT="$(cosign verify --key "${PUBLIC_KEY}" --rekor-threshold=0 "${IMAGE}" 2>&1)" || fail "The signature for [${IMAGE}] could not be verified:\n${OUT}"
-	ok "Signed and verified [${IMAGE}]"
-
-	# Only the private registry is ECR with a lifecycle policy (ECR Public has none)
-	is_local_dev || [ "${TARGET}" != "${PRIVATE_REGISTRY}/${IMAGE_URI}" ] || tag_signature "${IMAGE_URI}" "${IMAGE#*@}"
+	# Only the private registry is ECR with a lifecycle policy (ECR Public has none).
+	# The newest signature gets the tag, so an image signed again has it moved.
+	is_local_dev || [ "${TARGET}" != "${PRIVATE_REGISTRY}/${REPOSITORY}" ] || tag_signature "${REPOSITORY}" "${DIGEST}"
 done

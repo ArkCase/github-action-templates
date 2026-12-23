@@ -15,7 +15,8 @@
 # the build before it starts (see sign-common.sh)
 #
 # The outcome replaces CONTAINER_SIGN_ENABLED for the steps that follow, as
-# either "true" or "false"
+# either "true" or "false". Signing only (SIGN_ONLY, from initialize.sh)
+# without signing fails here, since there's nothing else to do
 #
 ENABLED="${CONTAINER_SIGN_ENABLED:-}"
 
@@ -34,5 +35,10 @@ else
 	CONTAINER_SIGN_ENABLED="true"
 fi
 
-"${CONTAINER_SIGN_ENABLED}" && ok "The published images will be signed" || say "The published images will NOT be signed"
+if ! "${CONTAINER_SIGN_ENABLED}" ; then
+	[ "${SIGN_ONLY:-}" != "true" ] || fail "Only signing was requested, but the images will not be signed"
+	say "The published images will NOT be signed"
+else
+	ok "The published images will be signed"
+fi
 to_env CONTAINER_SIGN_ENABLED
