@@ -85,13 +85,13 @@ on:
         default: ""
 
       container-sign-private:
-        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the private signing key (current.key) and its password (current.pass), or 'local' to use the CONTAINER_SIGN_KEY and CONTAINER_SIGN_PASSWORD environment variables, for local builds only (defaults to the CONTAINER_SIGN_PRIVATE variable)"
+        description: "The AWS KMS key that signs the images (ID, alias or ARN, which may contain ${ACCOUNT_ID}; in the account the images are pushed into, and in the build's region), or 'local' to use the CONTAINER_SIGN_KEY and CONTAINER_SIGN_PASSWORD environment variables (a cosign key pair's private half and its password), for local builds only (defaults to the CONTAINER_SIGN_PRIVATE variable)"
         required: false
         type: string
         default: ""
 
       container-sign-public:
-        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the current and previous public signing keys (current.pub, previous.pub), or 'local' to use the CONTAINER_SIGN_CURRENT and CONTAINER_SIGN_PREVIOUS environment variables, for local builds only (defaults to the CONTAINER_SIGN_PUBLIC variable)"
+        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the current public signing key (current.pub, the signing key's public half), or 'local' to use the CONTAINER_SIGN_CURRENT environment variable, for local builds only (defaults to the CONTAINER_SIGN_PUBLIC variable)"
         required: false
         type: string
         default: ""
