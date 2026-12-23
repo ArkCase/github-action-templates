@@ -3,14 +3,17 @@
 . "${GITHUB_ACTION_PATH}/sign-common.sh"
 
 #
-# The private key is handed to cosign through its environment (env://COSIGN_KEY),
-# so it never touches the disk or the command line. Cosign reads COSIGN_PASSWORD
+# The images are signed by the KMS key, which never leaves KMS. A local key is
+# handed to cosign through its environment instead (env://COSIGN_KEY), so it
+# never touches the disk or the command line, and cosign reads COSIGN_PASSWORD
 # on its own. Each signature is verified against the current public key, so a
-# private key that doesn't match it fails the build. The previous public key
-# is only for the clusters to accept the images signed before a key change.
+# signing key that doesn't match it fails the build. The older keys in the
+# public keys' trust store are only for the clusters, to accept the images
+# signed before a rotation.
 #
 sign_load_private
 sign_load_public
+sign_check_pair
 
 WORK_DIR="$(mktemp -d --tmpdir="${RUNNER_TEMP:-/tmp}" ".cosign-XXXXXX.tmp")" || fail "Failed to create the temporary work directory"
 
@@ -122,7 +125,11 @@ for TARGET in "${TARGETS[@]}" ; do
 	[ -n "${IMAGE}" ] || fail "No digest was found for the image as pushed to [${TARGET}]"
 
 	doing "Signing [${IMAGE}] ..."
-	COSIGN_KEY="${SIGN_KEY}" COSIGN_PASSWORD="${SIGN_PASSWORD}" run cosign sign --yes --key "env://COSIGN_KEY" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+	if [ -n "${SIGN_KEY}" ] ; then
+		COSIGN_KEY="${SIGN_KEY}" COSIGN_PASSWORD="${SIGN_PASSWORD}" run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+	else
+		run cosign sign --yes --key "${SIGN_KEY_REF}" --signing-config "${SIGNING_CONFIG}" "${IMAGE}" || fail "Failed to sign [${IMAGE}]"
+	fi
 
 	# The inclusion in the transparency log (if any) can't be checked here without
 	# that log's trusted root, so we only check the signature itself against our key

@@ -3,23 +3,27 @@
 #
 # Shared functions to load the image signing keys. Source it after common.sh.
 #
-# The keys' halves are each named by a variable, which holds either the ID
-# (name or ARN) of the AWS secret that contains them, or the word "local" to
-# take them from the environment instead. That's only meant for local builds
-# (i.e. with act), since the workflow doesn't pass these values on:
+# The keys' halves are each named by a variable, which may also hold the word
+# "local" to take them from the environment instead. That's only meant for
+# local builds (i.e. with act), since the workflow doesn't pass these values on:
 #
-#   CONTAINER_SIGN_PRIVATE: the secret with "current.key" and "current.pass"
-#                           (local: CONTAINER_SIGN_KEY, CONTAINER_SIGN_PASSWORD)
+#   CONTAINER_SIGN_PRIVATE: the AWS KMS key that signs (ID, alias or ARN),
+#                           which never leaves KMS
+#                           (local: CONTAINER_SIGN_KEY, CONTAINER_SIGN_PASSWORD,
+#                           a cosign key pair's private half and its password)
 #
-#   CONTAINER_SIGN_PUBLIC:  the secret with "current.pub" and "previous.pub"
-#                           (local: CONTAINER_SIGN_CURRENT, CONTAINER_SIGN_PREVIOUS)
+#   CONTAINER_SIGN_PUBLIC:  the AWS secret (name or ARN) with "current.pub",
+#                           the signing key's public half (the secret's trust
+#                           store, "trusted-<n>.pub", is for the clusters)
+#                           (local: CONTAINER_SIGN_CURRENT)
 #
-# The secret IDs may contain the string ${ACCOUNT_ID}, which is replaced with
-# the ID of the AWS account the images are pushed into. The secrets must live
-# in that same account.
+# Both may contain the string ${ACCOUNT_ID}, which is replaced with the ID of
+# the AWS account the images are pushed into. The key and the secret must live
+# in that same account, and the key in the build's region.
 #
 # Nothing loaded here is written to disk or to the step environment: each
-# step that needs the keys loads them anew. The private values are masked.
+# step that needs the keys loads them anew. The local private values are
+# masked.
 #
 
 SIGN_LOCAL="local"
@@ -98,46 +102,92 @@ sign_read_secret()
 #
 # usage: sign_load_private
 #
-# Load the private key and its password into SIGN_KEY and SIGN_PASSWORD,
-# masking them. Neither may be empty.
+# Load the signing key's reference for cosign into SIGN_KEY_REF. For a local
+# key, that's env://COSIGN_KEY, and the key and its password are loaded into
+# SIGN_KEY and SIGN_PASSWORD, masked (neither may be empty). For a KMS key,
+# it's the key's ARN (so all the signatures of one step are made with the same
+# key, even if its alias moves), and SIGN_KMS_PUBLIC gets its public key (DER,
+# base64-encoded).
 #
 sign_load_private()
 {
+	SIGN_KEY_REF=""
 	SIGN_KEY=""
 	SIGN_PASSWORD=""
+	SIGN_KMS_PUBLIC=""
 	if [ "${CONTAINER_SIGN_PRIVATE:-}" == "${SIGN_LOCAL}" ] ; then
 		SIGN_KEY="${CONTAINER_SIGN_KEY:-}"
 		SIGN_PASSWORD="${CONTAINER_SIGN_PASSWORD:-}"
-	elif [ -n "${CONTAINER_SIGN_PRIVATE:-}" ] ; then
-		sign_read_secret "${CONTAINER_SIGN_PRIVATE}" SIGN_KEY="current.key" SIGN_PASSWORD="current.pass"
-	else
-		fail "No private signing key source was given (CONTAINER_SIGN_PRIVATE)"
+		sign_mask "${SIGN_KEY}"
+		sign_mask "${SIGN_PASSWORD}"
+		[ -n "${SIGN_KEY}" ] || fail "The private signing key is empty"
+		[ -n "${SIGN_PASSWORD}" ] || fail "The private signing key's password is empty"
+		SIGN_KEY_REF="env://COSIGN_KEY"
+		return 0
 	fi
-	sign_mask "${SIGN_KEY}"
-	sign_mask "${SIGN_PASSWORD}"
-	[ -n "${SIGN_KEY}" ] || fail "The private signing key is empty"
-	[ -n "${SIGN_PASSWORD}" ] || fail "The private signing key's password is empty"
+
+	[ -n "${CONTAINER_SIGN_PRIVATE:-}" ] || fail "No signing key was given (CONTAINER_SIGN_PRIVATE)"
+
+	local ACCOUNT_ID=""
+	ACCOUNT_ID="$(sign_account)" || fail "Failed to identify the AWS account the images are pushed into"
+	local KEY_ID="${CONTAINER_SIGN_PRIVATE//'${ACCOUNT_ID}'/${ACCOUNT_ID}}"
+
+	local RESPONSE=""
+	RESPONSE="$(aws kms describe-key --key-id "${KEY_ID}" --output json)" || fail "Failed to find the signing key [${KEY_ID}]"
+	local FIELDS=""
+	FIELDS="$(printf '%s' "${RESPONSE}" | jq -r '.KeyMetadata | [ .Arn, .AWSAccountId, .KeyUsage, .KeyState ] | @tsv')" || fail "Failed to parse the signing key [${KEY_ID}]"
+	local ARN="" KEY_ACCOUNT="" USAGE="" STATE=""
+	IFS=$'\t' read -r ARN KEY_ACCOUNT USAGE STATE <<< "${FIELDS}"
+	[ "${KEY_ACCOUNT}" == "${ACCOUNT_ID}" ] || fail "The signing key [${KEY_ID}] is not in the account the images are pushed into"
+	[ "${USAGE}" == "SIGN_VERIFY" ] || fail "The key [${KEY_ID}] is not a signing key"
+	[ "${STATE}" == "Enabled" ] || fail "The signing key [${KEY_ID}] is not enabled"
+
+	RESPONSE="$(aws kms get-public-key --key-id "${ARN}" --output json)" || fail "Failed to read the public key of the signing key [${KEY_ID}]"
+	SIGN_KMS_PUBLIC="$(printf '%s' "${RESPONSE}" | jq -r '.PublicKey // empty')" || fail "Failed to parse the public key of the signing key [${KEY_ID}]"
+	[ -n "${SIGN_KMS_PUBLIC}" ] || fail "The signing key [${KEY_ID}] has no public key"
+
+	SIGN_KEY_REF="awskms:///${ARN}"
 	return 0
 }
 
 #
 # usage: sign_load_public
 #
-# Load the current and previous public keys into SIGN_CURRENT and
-# SIGN_PREVIOUS. The current key may not be empty.
+# Load the current public key into SIGN_CURRENT. It may not be empty.
 #
 sign_load_public()
 {
 	SIGN_CURRENT=""
-	SIGN_PREVIOUS=""
 	if [ "${CONTAINER_SIGN_PUBLIC:-}" == "${SIGN_LOCAL}" ] ; then
 		SIGN_CURRENT="${CONTAINER_SIGN_CURRENT:-}"
-		SIGN_PREVIOUS="${CONTAINER_SIGN_PREVIOUS:-}"
 	elif [ -n "${CONTAINER_SIGN_PUBLIC:-}" ] ; then
-		sign_read_secret "${CONTAINER_SIGN_PUBLIC}" SIGN_CURRENT="current.pub" SIGN_PREVIOUS="previous.pub"
+		sign_read_secret "${CONTAINER_SIGN_PUBLIC}" SIGN_CURRENT="current.pub"
 	else
 		fail "No public signing key source was given (CONTAINER_SIGN_PUBLIC)"
 	fi
 	[ -n "${SIGN_CURRENT}" ] || fail "The current public signing key is empty"
+	return 0
+}
+
+#
+# usage: sign_check_pair
+#
+# After sign_load_private and sign_load_public: fail if the signing key isn't
+# the current public key's pair. A local key can only be opened by cosign, so
+# it's only checked once cosign is installed.
+#
+# Checking the signatures after signing isn't enough: cosign accepts any valid
+# signature, and an image that was signed before already has one.
+#
+sign_check_pair()
+{
+	local PAIR="${SIGN_KMS_PUBLIC}"
+	if [ -z "${PAIR}" ] ; then
+		command -v cosign &>/dev/null || return 0
+		PAIR="$(COSIGN_KEY="${SIGN_KEY}" COSIGN_PASSWORD="${SIGN_PASSWORD}" cosign public-key --key "env://COSIGN_KEY" 2>/dev/null | openssl pkey -pubin -outform DER 2>/dev/null | base64 -w 0)" || fail "Failed to open the private signing key"
+	fi
+	local CURRENT=""
+	CURRENT="$(printf '%s\n' "${SIGN_CURRENT}" | openssl pkey -pubin -outform DER 2>/dev/null | base64 -w 0)" || fail "The current public signing key is not valid"
+	[ "${CURRENT}" == "${PAIR}" ] || fail "The signing key is not the current public key's pair"
 	return 0
 }
