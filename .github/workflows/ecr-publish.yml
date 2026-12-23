@@ -96,6 +96,36 @@ on:
         type: string
         default: ""
 
+      container-build-notifications-to:
+        description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as To; none here or in the Cc and Bcc ones means no notifications (defaults to the CONTAINER_BUILD_NOTIFICATIONS_TO variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-build-notifications-cc:
+        description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as Cc (defaults to the CONTAINER_BUILD_NOTIFICATIONS_CC variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-build-notifications-bcc:
+        description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as Bcc (defaults to the CONTAINER_BUILD_NOTIFICATIONS_BCC variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-build-notifications-test:
+        description: "Whether to notify of the builds that aren't stable too, for testing: only 'true' (case-insensitive) enables it (defaults to the CONTAINER_BUILD_NOTIFICATIONS_TEST variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-build-notifications-from:
+        description: "The sender of the notifications: an Amazon SES identity (address or domain) of the account the images are pushed into, in the build's region (defaults to the CONTAINER_BUILD_NOTIFICATIONS_FROM variable)"
+        required: false
+        type: string
+        default: ""
+
     secrets:
       #
       # For AWS/S3 access
@@ -313,6 +343,13 @@ jobs:
           container-sign-tlog: ${{ inputs.container-sign-tlog || vars.CONTAINER_SIGN_TLOG }}
           container-sign-private: ${{ inputs.container-sign-private || vars.CONTAINER_SIGN_PRIVATE }}
           container-sign-public: ${{ inputs.container-sign-public || vars.CONTAINER_SIGN_PUBLIC }}
+
+          # For mailing the notification of a successful build
+          container-build-notifications-to: ${{ inputs.container-build-notifications-to || vars.CONTAINER_BUILD_NOTIFICATIONS_TO }}
+          container-build-notifications-cc: ${{ inputs.container-build-notifications-cc || vars.CONTAINER_BUILD_NOTIFICATIONS_CC }}
+          container-build-notifications-bcc: ${{ inputs.container-build-notifications-bcc || vars.CONTAINER_BUILD_NOTIFICATIONS_BCC }}
+          container-build-notifications-test: ${{ inputs.container-build-notifications-test || vars.CONTAINER_BUILD_NOTIFICATIONS_TEST }}
+          container-build-notifications-from: ${{ inputs.container-build-notifications-from || vars.CONTAINER_BUILD_NOTIFICATIONS_FROM }}
 
           # Parameters for security scanning
           scanner-image: ${{ inputs.scanner-image }}
