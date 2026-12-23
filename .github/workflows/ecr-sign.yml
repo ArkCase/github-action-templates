@@ -1,0 +1,121 @@
+name: Sign Armedia Docker Containers Again
+#
+# Signs again, with the current signing key, the images ecr-publish.yml
+# published, without building them: e.g. after their key was revoked, or fell
+# out of the trust store. For each revision and variant the branch builds, it
+# signs the image behind the version's plain tag (e.g. 1.2.3, or devel-1.2.3
+# off the stable branches), in each registry it was published to. Images the
+# current public key already verifies aren't signed again, so it can be run
+# again at will.
+#
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: "The revision number whose images to sign (computed from the Dockerfile if not provided)"
+        required: false
+        type: string
+
+      portal:
+        description: "The FOIA Portal version to use (computed from the Dockerfile if not provided)"
+        required: false
+        type: string
+
+      container-sign-enabled:
+        description: "Whether or not to sign the images: only 'true' (case-insensitive) enables it. Defaults to the CONTAINER_SIGN_ENABLED variable; if neither is set, images are signed only if container-sign-private is set"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-tlog:
+        description: "The URL of the Rekor transparency log to record the signatures in (defaults to the CONTAINER_SIGN_TLOG variable; if neither is set, no transparency log is used)"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-private:
+        description: "The AWS KMS key that signs the images (ID, alias or ARN, which may contain ${ACCOUNT_ID}; in the account the images are pushed into, and in the build's region), or 'local' to use the CONTAINER_SIGN_KEY and CONTAINER_SIGN_PASSWORD environment variables (a cosign key pair's private half and its password), for local builds only (defaults to the CONTAINER_SIGN_PRIVATE variable)"
+        required: false
+        type: string
+        default: ""
+
+      container-sign-public:
+        description: "The AWS secret (name or ARN, which may contain ${ACCOUNT_ID}) with the current public signing key (current.pub, the signing key's public half), or 'local' to use the CONTAINER_SIGN_CURRENT environment variable, for local builds only (defaults to the CONTAINER_SIGN_PUBLIC variable)"
+        required: false
+        type: string
+        default: ""
+
+    secrets:
+      #
+      # For AWS access
+      #
+      ECR_AWS_REGION:
+        required: true
+      ECR_AWS_ACCESS_KEY:
+        required: true
+      ECR_AWS_SECRET_ACCESS_KEY:
+        required: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+
+  #
+  # The same revisions and variants that ecr-publish.yml builds
+  #
+  Compute-Revisions:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v6
+
+      - id: compute-matrix
+        name: Compute alternate revisions and variants to be signed
+        uses: arkcase/github-action-templates/compute-matrix@develop
+        with:
+          revision: ${{ inputs.revision }}
+          portal: ${{ inputs.portal }}
+
+    outputs:
+      revisions: ${{ steps.compute-matrix.outputs.revisions }}
+      variants: ${{ steps.compute-matrix.outputs.variants }}
+
+  Sign:
+    needs: [ "Compute-Revisions" ]
+    runs-on: ubuntu-24.04
+
+    strategy:
+      max-parallel: 3
+      # Each image is signed on its own: one that can't be shouldn't stop the others
+      fail-fast: false
+      matrix:
+        revision: ${{ fromJSON(needs.Compute-Revisions.outputs.revisions) }}
+        variant: ${{ fromJSON(needs.Compute-Revisions.outputs.variants) }}
+
+    steps:
+      # The images' names and versions are computed from the checkout, as the build computes them
+      - name: Checkout source code
+        uses: actions/checkout@v6
+
+      # The build action, which only signs: it computes the images as it does to build them
+      - name: Sign the published Container Images
+        uses: arkcase/github-action-templates/build@develop
+        with:
+          sign-only: true
+          matrix-revision: ${{ matrix.revision }}
+          matrix-variant: ${{ matrix.variant }}
+          revision: ${{ inputs.revision }}
+          portal: ${{ inputs.portal }}
+
+          # AWS Access Secrets
+          aws-region: ${{ secrets.ECR_AWS_REGION }}
+          aws-access-key-id: ${{ secrets.ECR_AWS_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.ECR_AWS_SECRET_ACCESS_KEY }}
+
+          # For signing the images
+          container-sign-enabled: ${{ inputs.container-sign-enabled || vars.CONTAINER_SIGN_ENABLED }}
+          container-sign-tlog: ${{ inputs.container-sign-tlog || vars.CONTAINER_SIGN_TLOG }}
+          container-sign-private: ${{ inputs.container-sign-private || vars.CONTAINER_SIGN_PRIVATE }}
+          container-sign-public: ${{ inputs.container-sign-public || vars.CONTAINER_SIGN_PUBLIC }}
