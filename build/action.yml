@@ -152,6 +152,31 @@ inputs:
     type: string
     default: ""
 
+  container-build-notifications-to:
+    description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as To; none here or in the Cc and Bcc ones means no notifications"
+    required: false
+    type: string
+    default: ""
+  container-build-notifications-cc:
+    description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as Cc"
+    required: false
+    type: string
+    default: ""
+  container-build-notifications-bcc:
+    description: "The e-mail addresses (comma-separated) to notify of each successful stable build, as Bcc"
+    required: false
+    type: string
+    default: ""
+  container-build-notifications-test:
+    description: "Whether to notify of the builds that aren't stable too, for testing: only 'true' (case-insensitive) enables it"
+    required: false
+    type: string
+    default: ""
+  container-build-notifications-from:
+    description: "The sender of the notifications: an Amazon SES identity (address or domain) of the account the images are pushed into, in the build's region"
+    required: false
+    type: string
+    default: ""
   scanner-image:
     description: "The contiainer image to use for vulnerability and compliance scanning"
     required: false
@@ -332,6 +357,16 @@ runs:
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/sign-check.sh"
+    - name: Decide whether the build will be notified
+      env:
+        CONTAINER_BUILD_NOTIFICATIONS_TO: ${{ inputs.container-build-notifications-to }}
+        CONTAINER_BUILD_NOTIFICATIONS_CC: ${{ inputs.container-build-notifications-cc }}
+        CONTAINER_BUILD_NOTIFICATIONS_BCC: ${{ inputs.container-build-notifications-bcc }}
+        CONTAINER_BUILD_NOTIFICATIONS_TEST: ${{ inputs.container-build-notifications-test }}
+        CONTAINER_BUILD_NOTIFICATIONS_FROM: ${{ inputs.container-build-notifications-from }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/notify-check.sh"
 
     - name: Install cosign (if signing)
       if: ${{ env.CONTAINER_SIGN_ENABLED == 'true' }}
@@ -539,3 +574,16 @@ runs:
       shell: bash
       run: |
         "${GITHUB_ACTION_PATH}/produce-outputs.sh"
+      # Last, so it's only mailed when everything else worked
+    - name: Notify of the successful build
+      if: ${{ env.CONTAINER_BUILD_NOTIFY == 'true' }}
+      env:
+        CONTAINER_BUILD_NOTIFICATIONS_TO: ${{ inputs.container-build-notifications-to }}
+        CONTAINER_BUILD_NOTIFICATIONS_CC: ${{ inputs.container-build-notifications-cc }}
+        CONTAINER_BUILD_NOTIFICATIONS_BCC: ${{ inputs.container-build-notifications-bcc }}
+        CONTAINER_BUILD_NOTIFICATIONS_FROM: ${{ inputs.container-build-notifications-from }}
+        CONTAINER_SIGN_PUBLIC: ${{ inputs.container-sign-public }}
+        AWS_REGION: ${{ inputs.aws-region }}
+      shell: bash
+      run: |
+        "${GITHUB_ACTION_PATH}/notify.sh"
