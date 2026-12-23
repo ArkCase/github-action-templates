@@ -4,8 +4,8 @@
 to_env TIMESTAMP="$(date -u "+%Y%m%d-%H%M%SZ")"
 
 # With PARAM_SIGN_ONLY set to "true" (any case), nothing is built or published:
-# the images published before are only signed again (ecr-sign.yml). The steps
-# that follow read SIGN_ONLY, as either "true" or "false"
+# the images published before are only signed again (ecr-publish.yml's
+# sign-only). The steps that follow read SIGN_ONLY, as either "true" or "false"
 PARAM_SIGN_ONLY="${PARAM_SIGN_ONLY:-}"
 [ "${PARAM_SIGN_ONLY,,}" == "true" ] && SIGN_ONLY="true" || SIGN_ONLY="false"
 to_env SIGN_ONLY

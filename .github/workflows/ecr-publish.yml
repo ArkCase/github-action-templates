@@ -72,6 +72,12 @@ on:
         type: boolean
         default: false
 
+      sign-only:
+        description: "Whether to only sign again, with the current signing key, the images published before instead of building: the ones behind the version's plain tag (e.g. 1.2.3 or devel-1.2.3), skipping those the current public key already verifies. Nothing is built, scanned, pushed, tagged or notified, and it fails if the images won't be signed (default false)"
+        required: false
+        type: boolean
+        default: false
+
       container-sign-enabled:
         description: "Whether or not to sign the published images: only 'true' (case-insensitive) enables it. Defaults to the CONTAINER_SIGN_ENABLED variable; if neither is set, images are signed only if container-sign-private is set"
         required: false
@@ -302,6 +308,7 @@ jobs:
           matrix-variant: ${{ matrix.variant }}
           revision: ${{ inputs.revision }}
           portal: ${{ inputs.portal }}
+          sign-only: ${{ inputs.sign-only }}
 
           # In case we need more disk space
           maximize-build-space: ${{ inputs.maximize-build-space }}

@@ -23,7 +23,7 @@ inputs:
     type: string
 
   sign-only:
-    description: "Whether to only sign again, with the current signing key, the images published before (ecr-sign.yml) instead of building: the ones behind the version's plain tag (e.g. 1.2.3 or devel-1.2.3), skipping those the current public key already verifies. Nothing is built, scanned, pushed, tagged or notified"
+    description: "Whether to only sign again, with the current signing key, the images published before (ecr-publish.yml's sign-only) instead of building: the ones behind the version's plain tag (e.g. 1.2.3 or devel-1.2.3), skipping those the current public key already verifies. Nothing is built, scanned, pushed, tagged or notified"
     required: false
     type: boolean
     default: false
