@@ -73,7 +73,7 @@ jobs:
 
       - id: compute-matrix
         name: Compute alternate revisions and variants to be signed
-        uses: arkcase/github-action-templates/compute-matrix@develop
+        uses: arkcase/github-action-templates/compute-matrix@main
         with:
           revision: ${{ inputs.revision }}
           portal: ${{ inputs.portal }}
@@ -101,7 +101,7 @@ jobs:
 
       # The build action, which only signs: it computes the images as it does to build them
       - name: Sign the published Container Images
-        uses: arkcase/github-action-templates/build@develop
+        uses: arkcase/github-action-templates/build@main
         with:
           sign-only: true
           matrix-revision: ${{ matrix.revision }}
